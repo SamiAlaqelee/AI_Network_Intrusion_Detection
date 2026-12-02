@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Environments
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets
+*.npy
+*.npz
+*.parquet
+data/
+dataset/
+datasets/
+
+# Models
+*.joblib
+*.pkl
+*.h5
+*.keras
+*.pt
+*.pth
+
+# Temporary files
+*.log
+logs/
+temp/
+tmp/
+
+# IDE
+.vscode/
+.idea/
+
+# Secrets
+.env
+.env.*
+
+# Generated reports
+reports/*.bak
