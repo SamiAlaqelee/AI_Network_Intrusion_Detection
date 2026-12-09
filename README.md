@@ -646,7 +646,7 @@ http://localhost:8501
 
 طالب ذكاء اصطناعي | تعلم الآلة | الرؤية الحاسوبية | الأمن السيبراني
 
-
+![وصف الصورة](IMAGES/app_ui.png)
 
 GitHub: \[@SamiAlaqelee](https://github.com/SamiAlaqelee)
 
