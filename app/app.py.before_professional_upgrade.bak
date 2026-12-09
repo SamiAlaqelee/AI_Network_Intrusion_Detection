@@ -1,0 +1,228 @@
+import sys
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import streamlit as st
+import plotly.express as px
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.preprocess import preprocess_dataframe
+
+
+st.set_page_config(
+    page_title="AI Network Intrusion Detection",
+    page_icon="🛡️",
+    layout="wide"
+)
+
+
+@st.cache_resource
+def load_models():
+    preprocessing = joblib.load(
+        PROJECT_ROOT / "models" / "preprocessing_objects.joblib"
+    )
+
+    binary_package = joblib.load(
+        PROJECT_ROOT / "models" / "random_forest_binary_improved.pkl"
+    )
+
+    multiclass_package = joblib.load(
+        PROJECT_ROOT / "models" / "hist_gradient_boosting_multiclass.joblib"
+    )
+
+    return preprocessing, binary_package, multiclass_package
+
+
+try:
+    preprocessing, binary_package, multiclass_package = load_models()
+
+    binary_model = binary_package["model"]
+    threshold = binary_package["threshold"]
+
+    multiclass_model = multiclass_package["model"]
+    label_encoder = multiclass_package["label_encoder"]
+
+except Exception as error:
+    st.error(f"Model loading failed: {error}")
+    st.stop()
+
+
+st.title("🛡️ AI Network Intrusion Detection")
+st.markdown(
+    "Intelligent network traffic analysis and attack detection "
+    "using Machine Learning."
+)
+
+st.success("Models and preprocessing pipeline loaded successfully.")
+
+st.divider()
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("Binary Model", "Random Forest")
+
+with col2:
+    st.metric("Multiclass Model", "HistGradientBoosting")
+
+with col3:
+    st.metric("Attack Classes", "10")
+
+st.divider()
+
+st.header("📂 Upload Network Traffic Dataset")
+
+uploaded_file = st.file_uploader(
+    "Upload a CSV file containing network traffic records",
+    type=["csv"]
+)
+
+if uploaded_file is not None:
+
+    try:
+        input_df = pd.read_csv(uploaded_file)
+
+        st.subheader("Dataset Preview")
+        st.dataframe(input_df.head(10), use_container_width=True)
+
+        st.write(f"Total records: {len(input_df):,}")
+
+        if len(input_df) == 0:
+            st.error("The uploaded CSV file is empty.")
+            st.stop()
+
+        if st.button("🚀 Analyze Network Traffic", type="primary"):
+
+            with st.spinner("Processing network traffic and running AI models..."):
+
+                X_processed = preprocess_dataframe(
+                    input_df,
+                    preprocessing
+                )
+
+                binary_probabilities = binary_model.predict_proba(
+                    X_processed
+                )[:, 1]
+
+                binary_predictions = (
+                    binary_probabilities >= threshold
+                ).astype(int)
+
+                multiclass_probabilities = multiclass_model.predict_proba(
+                    X_processed
+                )
+
+                multiclass_predictions = multiclass_model.predict(
+                    X_processed
+                )
+
+                multiclass_labels = label_encoder.inverse_transform(
+                    multiclass_predictions
+                )
+
+                multiclass_confidence = (
+                    np.max(multiclass_probabilities, axis=1) * 100
+                )
+
+                results_df = input_df.copy()
+
+                results_df["Binary_Prediction"] = np.where(
+                    binary_predictions == 1,
+                    "Attack",
+                    "Normal"
+                )
+
+                results_df["Attack_Probability"] = (
+                    binary_probabilities * 100
+                ).round(2)
+
+                results_df["Multiclass_Prediction"] = multiclass_labels
+
+                results_df["Multiclass_Confidence"] = (
+                    multiclass_confidence
+                ).round(2)
+
+                # Final interpretation
+                results_df["Final_Prediction"] = np.where(
+                    binary_predictions == 0,
+                    "Normal",
+                    np.where(
+                        multiclass_labels == "Normal",
+                        "Attack - Type Uncertain",
+                        multiclass_labels
+                    )
+                )
+
+            st.session_state["analysis_results"] = results_df
+
+            st.success("Network traffic analysis completed successfully!")
+
+    except Exception as error:
+        st.error(f"Analysis failed: {error}")
+
+
+if "analysis_results" in st.session_state:
+
+    results_df = st.session_state["analysis_results"]
+
+    st.divider()
+    st.header("📊 Analysis Results")
+
+    total_records = len(results_df)
+
+    attack_count = int(
+        (results_df["Binary_Prediction"] == "Attack").sum()
+    )
+
+    normal_count = total_records - attack_count
+
+    metric1, metric2, metric3 = st.columns(3)
+
+    with metric1:
+        st.metric("Total Records", f"{total_records:,}")
+
+    with metric2:
+        st.metric("Detected Attacks", f"{attack_count:,}")
+
+    with metric3:
+        st.metric("Normal Traffic", f"{normal_count:,}")
+
+    st.subheader("Prediction Distribution")
+
+    distribution_df = pd.DataFrame({
+        "Traffic": ["Attack", "Normal"],
+        "Records": [attack_count, normal_count]
+    })
+
+    fig = px.pie(
+        distribution_df,
+        names="Traffic",
+        values="Records",
+        hole=0.45,
+        title="Normal vs Attack Traffic"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Detailed Predictions")
+
+    st.dataframe(
+        results_df,
+        use_container_width=True,
+        height=450
+    )
+
+    csv_data = results_df.to_csv(index=False).encode("utf-8-sig")
+
+    st.download_button(
+        label="⬇️ Download Analysis Results",
+        data=csv_data,
+        file_name="network_intrusion_analysis.csv",
+        mime="text/csv"
+    )
